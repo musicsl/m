@@ -1,0 +1,358 @@
+run
+
+data=load('iris.txt');
+%sum(ismissing(data));
+
+[train,test]=splitData(data);
+%disp(train);
+[train,test]=scaleData(train,test);
+accuracy=KNN(train,test,1);
+accuracy=KNN(train,test,3);
+accuracy=KNN(train,test,5);
+
+OVASVMs(data,3);
+
+
+
+
+spliteData
+
+function [train,test]=splitData(data)
+
+[m,n]=size(data);
+train=[];
+test=[];
+
+% Perform random shuffle on the data
+
+indices=randperm(m);
+data=data(indices,:);
+
+nTr=round(m*0.70);
+train=data(1:nTr,:);
+test=data(nTr+1:end,:);
+
+
+
+
+
+scaleData
+
+function [train,test]=scaleData(train,test)
+
+% Scale data to range [-1,1]. Test data is scaled at the same transformation as train data
+[m,n]=size(train);
+normalMax=1;
+normalMin=-1;
+
+for i=1:(n-1)  %%i=2:n
+    realMax=max(train(:,i));
+    realMin=min(train(:,i));
+    ration_scale=(normalMax-normalMin)/(realMax-realMin);
+    train(:,i)=(ration_scale * (train(:,i)-realMin))+normalMin;
+    test(:,i) =(ration_scale * (test(:,i)-realMin))+normalMin;
+end
+
+
+
+
+
+KNN
+
+function accuracy = KNN (train,test,K)
+
+    m=size(train,1);
+    n=size(test,1);
+    predict=[];
+
+    for te=1:n
+        for tr=1:m
+            Euclidist(tr)=norm(test(te,1:end-1)-train(tr,1:end-1)); %%Euclidist(tr)=norm(test(te,2:end)-train(tr,2:end));
+        end
+    [~,sortedIndex]=sort(Euclidist);
+    nearestLabels=train(sortedIndex(1:K),end);
+    predict(te)=mode(nearestLabels);
+    end
+actual=test(:,end);
+accuracy=100*sum(actual==predict')/n;
+disp(accuracy);
+ 
+
+
+
+
+OVASVMs
+
+function accuracy = OVASVMs(data,N)
+
+% N - number of classes
+% nTest - number of training samples from each class
+
+[train, test] = splitData(data);
+[train, val] = splitData(train);
+
+[trainData, testData] = scaleData(train, test);
+[trainData, valData] = scaleData(train, val);
+
+A = 1:N; % generate Class numbers for NvsAll classifiers
+
+% Training the Model
+C = 2.^(-5:4); 
+accuracy = [];
+
+for i=1:length(C)
+    options = svmlopt('C', C(i),'Verbosity', 0);
+    predict=[];
+
+    for class=1:N
+        Model = ['Model',int2str(A(class)), 'vsAll'];
+        X = inverting(trainData, A(class));
+        y = X(:, end);   %%y=X(:,1);
+        X(:, end) = [];  %%X(:,1)=[];
+      
+        svmlwrite('SVMLTrain', X, y);
+        svm_learn(options, 'SVMLTrain', Model);
+        clear SVMLTrain, X, y;
+
+        XVal = inverting(valData, A(class));
+        yVal = XVal(:, end);    %%yVal=XVal(:,1);
+        XVal(:, end) = [];      %%XVal(:, 1) = [];
+        svmlwrite('SVMLVal', XVal, yVal);
+        ModelOutput = ['ModelOutput', int2str(A(class)),'vsAll'];
+        svm_classify(options, 'SVMLVal', Model, ModelOutput);
+        svmlpredict = svmlread(ModelOutput);
+        predict = [predict, svmlpredict];
+       
+
+    end
+    accuracy(i) = WinnerTakesAll(valData,predict,A);
+end
+
+
+[elt, index] = max(accuracy);
+disp(elt);
+
+%Testing using optimal C
+
+cOpt = C(index);
+option = svmlopt('C', cOpt,'Verbosity', 0);
+
+predict = [];
+
+for class=1:N
+    Model = ['Model', int2str(A(class)),'vsAll'];
+    X = inverting(trainData, A(class));
+    y = X(:, end);	%%y = X(:, 1);
+    X(:, end) = [];	%%X(:, 1) = [];
+
+    svmlwrite('SVMLTrain',X, y);
+    svm_learn(option,'SVMLTrain', Model);
+
+    XTest = inverting(testData, A(class));
+    yTest = XTest(:,end);	%%yTest = XTest(:,1);
+    XTest(:, end) = [];		%%XTest(:, 1) = [];
+    svmlwrite("SVMLTest", XTest, yTest);
+
+    ModelOutput = ['ModelOutput',int2str(A(class)), 'vsAll'];
+    svm_classify(option,'SVMLTest', Model, ModelOutput);
+
+    svmlpredict = svmlread(ModelOutput);
+    predict = [predict, svmlpredict];
+
+end
+accuracy  = WinnerTakesAll(testData, predict,A);
+disp(accuracy);
+
+
+
+
+
+
+
+
+WinnerTakesAll.m
+
+% Using the Winner-Takes-All Strategy 
+
+function accuracy = WinnerTakesAll(actual, predict, Classes)
+    [m, n] = size(actual);
+
+    [maxp,classp] = max(predict,[], 2);
+    accuracy = sum(actual(:, n) == Classes(classp)')/m;
+
+
+
+
+
+
+inverting.m
+
+function data = inverting(data, class)
+
+% This function is used to invert the +1 Class and -1 Classes 
+
+indices = (data(:,end)== class);	%%indices = (data(:,1)== class);
+data(indices, end) = 1;		%%data(indices, 1) = 1;
+ind = ~indices;
+
+data(ind, end) = -1;	%%data(ind, 1) = -1;
+
+
+
+
+
+
+
+ClusteringKM.m
+
+% Generate data
+rng(1); % For reproducibility
+n_points = 100;
+
+% Generate three clusters of points
+X1 = [randn(n_points, 2) + 2];  % Cluster 1 around (2, 2)
+X2 = [randn(n_points, 2) - 2];  % Cluster 2 around (-2, -2)
+X3 = [randn(n_points, 2) + [-4, 4]];  % Cluster 3 around (-4, 4)
+
+X = [X1; X2; X3];
+
+K = 3;
+[idx, C] = kmeans(X, K);
+
+figure;
+gscatter(X(:,1), X(:,2), idx);
+hold on;
+
+% Plot the centroids
+plot(C(:,1), C(:,2), 'kx', 'MarkerSize', 15, 'LineWidth', 3);
+legend('Cluster 1','Cluster 2','Cluster 3','Centroids');
+xlabel('Feature 1');
+ylabel('Feature 2');
+hold off;
+
+
+
+
+
+nFoldCV.m
+
+function avg_accuracy = nFoldCV(data,n)
+
+X = data(:,1:end-1);
+y = data(:,end);
+
+% Create cross-validation partition
+cv = cvpartition(size(X, 1), 'KFold', n); 
+
+accuracies = zeros(n,1); 
+
+for i = 1:n
+    traindata = [X(training(cv, i),:), y(training(cv, i))];
+    testdata = [X(test(cv, i), :),y(test(cv, i))]; 
+     
+    % Calculate accuracy for the current fold
+    accuracies(i) = nn(traindata,testdata);
+    
+    % Display progress
+    fprintf('Fold %d accuracy: %.2f%%\n', i, accuracies(i)*100);
+end
+
+avg_accuracy = mean(accuracies);
+fprintf('Average accuracy:%.2f%%\n', avg_accuracy);
+
+
+
+
+
+
+
+
+myPCA(dimention change)
+
+data = rand(10,3);
+
+% Normalisation
+mu = mean(data); 
+normData = data - mu; 
+
+% Covariance
+covMatrix = cov(normData);
+
+% Eigenvalues and eigenvectors
+[eigenvectors, eigenvalues] = eig(covMatrix);
+
+% Sort (descending order)
+[eigenvaluesSorted, index] = sort(diag(eigenvalues), 'descend');
+eigenvectorsSorted = eigenvectors(:,index);
+
+% Top k eigenvectors 
+k = 2;
+selectedEigenvectors = eigenvectorsSorted(:,1:k);
+
+% Project the data 
+reducedData = normData*selectedEigenvectors;
+
+% Original data and reduced data
+disp('Original Data:');
+disp(data);
+disp('Reduced Data (2D):');
+disp(reducedData);
+
+% Reduced data for visualization
+figure;
+scatter(reducedData(:,1), reducedData(:,2), 'filled');
+title('PCA - Data Projected onto 2D');
+xlabel('PC-1');
+ylabel('PC-2');
+grid on;
+
+
+
+
+
+
+fwdFeatureSelect
+
+function selected_features = fwdFeatureSelect(train,test,select)
+
+% select - #features to be selected
+
+d = size(train,2)-1;
+
+selected_features = []; 
+remaining_features = 1:d; 
+best_accuracy = 0; 
+
+Xtr = train(:,1:end-1);
+Xte = test(:,1:end-1);
+Ytr = train(:,end);
+Yte = test(:,end);
+
+for i = 1:select
+    best_feature = 0;
+    for feature = remaining_features
+
+        current_features = [selected_features, feature];
+        
+        Xtr_subset = Xtr(:,current_features);
+        Xte_subset = Xte(:,current_features);
+
+        accuracy = nn([Xtr_subset, Ytr],[Xte_subset, Yte]);
+
+        if accuracy > best_accuracy
+            best_accuracy = accuracy;
+            best_feature = feature;
+        end
+    end
+    
+
+    if best_feature ~= 0
+        selected_features = [selected_features, best_feature];
+        remaining_features(remaining_features == best_feature) = [];
+    else
+        break; 
+    end
+    
+    fprintf('Selected feature %d with accuracy %.2f\n', best_feature, best_accuracy);
+end
+
